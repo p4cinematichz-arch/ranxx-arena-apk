@@ -36,6 +36,8 @@ jobs:
             mkdir -p assets
             sudo apt-get update && sudo apt-get install -y imagemagick
             convert "$LOGO" -resize '1024x1024^' -gravity center -extent 1024x1024 assets/icon-only.png
+            convert "$LOGO" -resize 780x780 -gravity center -background "#ffffff" -extent 1024x1024 assets/icon-foreground.png
+            convert -size 1024x1024 xc:"#ffffff" assets/icon-background.png
             convert "$LOGO" -resize 1000x1000 -gravity center -background "#0d0d14" -extent 2732x2732 assets/splash.png
             cp assets/splash.png assets/splash-dark.png
           fi
@@ -47,7 +49,7 @@ jobs:
           fi
           npx cap sync android
           if [ -d "assets" ]; then
-            npx capacitor-assets generate --android --iconBackgroundColor '#0d0d14' --iconBackgroundColorDark '#0d0d14' --splashBackgroundColor '#0d0d14' --splashBackgroundColorDark '#0d0d14'
+            npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#ffffff' --splashBackgroundColor '#0d0d14' --splashBackgroundColorDark '#0d0d14'
           fi
 
       - name: Build APK
