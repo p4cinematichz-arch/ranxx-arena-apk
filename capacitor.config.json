@@ -1,0 +1,10 @@
+{
+  "appId": "com.ranxxarena.app",
+  "appName": "RannX Arena",
+  "webDir": "www",
+  "server": {
+    "url": "https://ranxx-arena.vercel.app",
+    "cleartext": false,
+    "androidScheme": "https"
+  }
+}
