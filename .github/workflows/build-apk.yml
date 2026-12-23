@@ -25,7 +25,20 @@ jobs:
           java-version: '17'
 
       - name: Install Capacitor packages
-        run: npm install
+        run: |
+          npm install
+          npm install -D @capacitor/assets
+
+      - name: Prepare App Logo and Splash Screen
+        run: |
+          LOGO=$(find . -maxdepth 1 \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" \) -print -quit)
+          if [ -n "$LOGO" ]; then
+            mkdir -p assets
+            sudo apt-get update && sudo apt-get install -y imagemagick
+            convert "$LOGO" -resize '1024x1024^' -gravity center -extent 1024x1024 assets/icon-only.png
+            convert "$LOGO" -resize 1000x1000 -gravity center -background "#0d0d14" -extent 2732x2732 assets/splash.png
+            cp assets/splash.png assets/splash-dark.png
+          fi
 
       - name: Create Android project and sync
         run: |
@@ -33,15 +46,19 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          if [ -d "assets" ]; then
+            npx capacitor-assets generate --android --iconBackgroundColor '#0d0d14' --iconBackgroundColorDark '#0d0d14' --splashBackgroundColor '#0d0d14' --splashBackgroundColorDark '#0d0d14'
+          fi
 
-      - name: Build Debug APK
+      - name: Build APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/RannX-Arena.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RannX-Arena-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/RannX-Arena.apk
