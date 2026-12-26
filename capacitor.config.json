@@ -9,14 +9,9 @@
     "allowNavigation": [
       "ranxx-arena.vercel.app",
       "gurupaygateway.com",
-      "*.gurupaygateway.com"
-    ]
-  }
-}
-    "allowNavigation": [
-      "ranxx-arena.vercel.app",
-      "gurupaygateway.com",
       "*.gurupaygateway.com",
       "pay.zapupi.com",
       "*.zapupi.com"
     ]
+  }
+}
