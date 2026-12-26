@@ -5,6 +5,11 @@
   "server": {
     "url": "https://ranxx-arena.vercel.app",
     "cleartext": false,
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "allowNavigation": [
+      "ranxx-arena.vercel.app",
+      "gurupaygateway.com",
+      "*.gurupaygateway.com"
+    ]
   }
 }
