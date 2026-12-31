@@ -42,11 +42,50 @@ jobs:
             cp assets/splash.png assets/splash-dark.png
           fi
 
-      - name: Create Android project and sync
+      - name: Create Android project, configure FCM, and sync
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+
+          if [ -z "${GOOGLE_SERVICES_JSON:-}" ]; then
+            echo "ERROR: GitHub secret GOOGLE_SERVICES_JSON is missing or empty."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
+            const clients = data.client || [];
+            const hasPkg = clients.some(c => c.client_info?.android_client_info?.package_name === "com.ranxxarena.app");
+            if (!hasPkg) {
+              console.error("ERROR: google-services.json does not contain package com.ranxxarena.app");
+              process.exit(1);
+            }
+            console.log("OK: google-services.json verified for com.ranxxarena.app");
+          '
+
+          node -e '
+            const fs = require("fs");
+            const path = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(path, "utf8");
+            const perm = `<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />`;
+            if (!xml.includes("android.permission.POST_NOTIFICATIONS")) {
+              xml = xml.replace("<application", `${perm}\n    <application`);
+            }
+            const meta = `<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="rannx_alerts" />`;
+            if (!xml.includes("default_notification_channel_id")) {
+              xml = xml.replace("</application>", `    ${meta}\n    </application>`);
+            }
+            fs.writeFileSync(path, xml);
+            console.log("OK: AndroidManifest.xml updated for notifications");
+          '
+
+          grep -q "google-services" android/app/build.gradle && echo "OK: google-services Gradle hook present"
+
           npx cap sync android
           if [ -d "assets" ]; then
             npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#ffffff' --splashBackgroundColor '#0d0d14' --splashBackgroundColorDark '#0d0d14'
