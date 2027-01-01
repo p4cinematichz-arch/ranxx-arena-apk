@@ -13,5 +13,11 @@
       "pay.zapupi.com",
       "*.zapupi.com"
     ]
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    }
   }
 }
