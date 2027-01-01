@@ -60,12 +60,20 @@ jobs:
             const fs = require("fs");
             const data = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
             const clients = data.client || [];
-            const hasPkg = clients.some(c => c.client_info?.android_client_info?.package_name === "com.ranxxarena.app");
-            if (!hasPkg) {
+            const match = clients.find(c => c.client_info?.android_client_info?.package_name === "com.ranxxarena.app");
+            if (!match) {
               console.error("ERROR: google-services.json does not contain package com.ranxxarena.app");
               process.exit(1);
             }
             console.log("OK: google-services.json verified for com.ranxxarena.app");
+            const oauth = match.oauth_client || [];
+            const hasAndroidOauth = oauth.some(o => o.client_type === 1);
+            const hasWebOauth = oauth.some(o => o.client_type === 3);
+            const hasExpectedSha1 = oauth.some(o => (o.android_info?.certificate_hash || "").toLowerCase() === "fe582f7e45e6d94272958d5ff5f5f071ea7827d706");
+            console.log("OAuth check -> androidClient:", hasAndroidOauth, "| webClient:", hasWebOauth, "| matchesKeystoreSHA1:", hasExpectedSha1);
+            if (!hasAndroidOauth || !hasWebOauth || !hasExpectedSha1) {
+              console.warn("WARNING: Make sure GOOGLE_SERVICES_JSON uses the updated google-services.json downloaded AFTER adding SHA-1.");
+            }
           '
 
           node -e '
@@ -91,15 +99,75 @@ jobs:
             npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#ffffff' --splashBackgroundColor '#0d0d14' --splashBackgroundColorDark '#0d0d14'
           fi
 
-      - name: Build APK
-        working-directory: android
+      - name: Configure persistent APK signing and Google Sign-In
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/RannX-Arena.apk
+          if [ -z "${KEYSTORE_BASE64:-}" ] \vert{}\vert{} [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_ALIAS:-}" ] \vert{}\vert{} [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "ERROR: Missing one or more signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
+            exit 1
+          fi
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: RannX-Arena-APK
-          path: android/app/build/outputs/apk/debug/RannX-Arena.apk
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > android/app/rannx-app.jks
+
+          if ! CERT_OUT=$(keytool -list -v -keystore android/app/rannx-app.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>&1); then
+            echo "ERROR: Could not open keystore with provided KEYSTORE_PASSWORD / KEY_ALIAS:"
+            printf '%s\n' "$CERT_OUT"
+            exit 1
+          fi
+          printf '%s\n' "$CERT_OUT" | grep -E "Alias name:|SHA1:|SHA256:"
+
+          node -e '
+            const fs = require("fs");
+            const path = "android/app/build.gradle";
+            let g = fs.readFileSync(path, "utf8");
+
+            if (!g.includes("signingConfigs.fixed")) {
+              const fixedBlock = `fixed {
+            storeFile file("rannx-app.jks")
+            storePassword System.getenv("KEYSTORE_PASSWORD")
+            keyAlias System.getenv("KEY_ALIAS")
+            keyPassword System.getenv("KEY_PASSWORD")
+        }`;
+              if (/signingConfigs\s*\{/.test(g)) {
+                g = g.replace(/signingConfigs\s*\{/, `signingConfigs {\n        ${fixedBlock}`);
+              } else {
+                const btMatch = g.match(/\n(\s*)buildTypes\s*\{/);
+                if (!btMatch) {
+                  console.error("ERROR: Could not find buildTypes block in android/app/build.gradle");
+                  process.exit(1);
+                }
+                const indent = btMatch[1];
+                g = g.replace(
+                  /\n\s*buildTypes\s*\{/,
+                  `\n${indent}signingConfigs {\n${indent}    ${fixedBlock}\n${indent}}\n${indent}buildTypes {`
+                );
+              }
+              if (/\bdebug\s*\{/.test(g)) {
+                g = g.replace(/\bdebug\s*\{/, "debug {\n            signingConfig signingConfigs.fixed");
+              } else {
+                g = g.replace(/\bbuildTypes\s*\{/, "buildTypes {\n        debug {\n            signingConfig signingConfigs.fixed\n        }");
+              }
+            }
+
+            fs.writeFileSync(path, g);
+            console.log("OK: android/app/build.gradle configured with fixed signingConfig");
+          '
+
+          node -e '
+            const fs = require("fs");
+            const vPath = "android/variables.gradle";
+            if (fs.existsSync(vPath)) {
+              let v = fs.readFileSync(vPath, "utf8");
+              if (!v.includes("rgcfaIncludeGoogle")) {
+                v = v.replace(/\bext\s*\{/, "ext {\n    rgcfaIncludeGoogle = true");
+                fs.writeFileSync(vPath, v);
+                console.log("OK: rgcfaIncludeGoogle = true added to android/variables.gradle");
+              }
+            }
+          '
+
+      - name
