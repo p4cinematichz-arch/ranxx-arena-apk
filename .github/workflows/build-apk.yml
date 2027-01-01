@@ -106,7 +106,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "${KEYSTORE_BASE64:-}" ] \vert{}\vert{} [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_ALIAS:-}" ] \vert{}\vert{} [ -z "${KEY_PASSWORD:-}" ]; then
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
             echo "ERROR: Missing one or more signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
             exit 1
           fi
@@ -126,14 +126,17 @@ jobs:
             let g = fs.readFileSync(path, "utf8");
 
             if (!g.includes("signingConfigs.fixed")) {
-              const fixedBlock = `fixed {
-            storeFile file("rannx-app.jks")
-            storePassword System.getenv("KEYSTORE_PASSWORD")
-            keyAlias System.getenv("KEY_ALIAS")
-            keyPassword System.getenv("KEY_PASSWORD")
-        }`;
+              const fixedBlock = [
+                "        fixed {",
+                "            storeFile file(\"rannx-app.jks\")",
+                "            storePassword System.getenv(\"KEYSTORE_PASSWORD\")",
+                "            keyAlias System.getenv(\"KEY_ALIAS\")",
+                "            keyPassword System.getenv(\"KEY_PASSWORD\")",
+                "        }"
+              ].join("\n");
+
               if (/signingConfigs\s*\{/.test(g)) {
-                g = g.replace(/signingConfigs\s*\{/, `signingConfigs {\n        ${fixedBlock}`);
+                g = g.replace(/signingConfigs\s*\{/, "signingConfigs {\n" + fixedBlock);
               } else {
                 const btMatch = g.match(/\n(\s*)buildTypes\s*\{/);
                 if (!btMatch) {
@@ -143,9 +146,10 @@ jobs:
                 const indent = btMatch[1];
                 g = g.replace(
                   /\n\s*buildTypes\s*\{/,
-                  `\n${indent}signingConfigs {\n${indent}    ${fixedBlock}\n${indent}}\n${indent}buildTypes {`
+                  "\n" + indent + "signingConfigs {\n" + fixedBlock + "\n" + indent + "}\n" + indent + "buildTypes {"
                 );
               }
+
               if (/\bdebug\s*\{/.test(g)) {
                 g = g.replace(/\bdebug\s*\{/, "debug {\n            signingConfig signingConfigs.fixed");
               } else {
@@ -170,4 +174,23 @@ jobs:
             }
           '
 
-      - name
+      - name: Build APK
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/RannX-Arena.apk
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/RannX-Arena.apk | grep -E "Signer #1 certificate DN:|SHA-256 digest:|SHA-1 digest:" || true
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RannX-Arena-APK
+          path: android/app/build/outputs/apk/debug/RannX-Arena.apk
